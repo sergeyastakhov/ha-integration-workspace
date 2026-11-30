@@ -70,7 +70,12 @@ HomeAssistantDev/
 │   │   ├── device-documentation/
 │   │   ├── spec-honesty/
 │   │   ├── test-design/
-│   │   └── openspec-artifacts/
+│   │   ├── openspec-artifacts/
+│   │   ├── release-gate/
+│   │   ├── repository-checklist/
+│   │   ├── test-platform-matrix/
+│   │   ├── single-source-values/
+│   │   └── human-actions/
 │   └── changes/                   # предложения изменений к самим сквозным правилам
 ├── integrations/                  # в репозиторий рабочей области не входит
 │   ├── README.md                  # указатель на репозитории интеграций
@@ -250,6 +255,11 @@ actions. Всё, что уже описано в `conventions/`, не перес
 | Что писать в дельту изменения, а что оставить будущим изменениям | `conventions/spec-honesty` |
 | Как писать тест, чтобы он проверял свой код, а не соседний слой | `conventions/test-design` |
 | Как не ломать валидацию артефактов OpenSpec | `conventions/openspec-artifacts` |
+| При каких условиях разрешён релиз | `conventions/release-gate` |
+| Что должно быть в порядке в репозитории к релизу | `conventions/repository-checklist` |
+| Какие тесты где запускаются и как подключать плагины | `conventions/test-platform-matrix` |
+| Откуда CI берёт версии и границы зависимостей | `conventions/single-source-values` |
+| Что делает владелец, а что агент | `conventions/human-actions` |
 
 Появилось наблюдение, которое повторится на других интеграциях, — оно поднимается в
 `conventions/` отдельным изменением, а частная формулировка из локальных правил удаляется.
@@ -511,6 +521,10 @@ Marketplace встроен в HA начиная с 2026.11 и используе
    `Add climate platform (add-acme-thermostat-climate)`.
 8. Код, комментарии, `strings.json` и `en.json` пишутся на английском. `ru.json`,
    спецификации и общение с пользователем — на русском, если не оговорено иное.
+9. Внешние действия выполняет владелец (`conventions/human-actions`): создание и настройка
+   репозиториев, теги и публикация, настройка доверенной публикации на PyPI, физические
+   манипуляции с устройством. Агент готовит коммиты и точные команды, но не выполняет их от его
+   имени и не отмечает задачу выполненной до подтверждения результата.
 
 ---
 
