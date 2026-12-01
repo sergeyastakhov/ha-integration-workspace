@@ -21,6 +21,8 @@
 | Инструменты разработки | `tools/` | этот |
 | Интеграция `mtdx62` | `integrations/mtdx62/` | [`ha-mtdx62`](https://github.com/sergeyastakhov/ha-mtdx62) |
 | Библиотека MTDx62 | `libraries/mtdx62-modbus-library/` | [`mtdx62-modbus-library`](https://github.com/sergeyastakhov/mtdx62-modbus-library) |
+| Интеграция `eletechsup` | `integrations/eletechsup/` | [`ha-eletechsup`](https://github.com/sergeyastakhov/ha-eletechsup) |
+| Библиотека Eletechsup | `libraries/eletechsup-modbus-library/` | [`eletechsup-modbus-library`](https://github.com/sergeyastakhov/eletechsup-modbus-library) |
 
 Папки `integrations/` и `libraries/` в этот репозиторий не входят: они перечислены в `.gitignore`,
 а их содержимое живёт в собственных репозиториях. Скрипт
