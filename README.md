@@ -51,14 +51,25 @@
 ## Как доработать существующую
 
 Папка компонента уже лежит в рабочей области, поэтому работа идёт как обычно: изменение в его
-корне OpenSpec, код, тесты, `quality_scale.yaml`. Публикация — из `tools/`:
+корне OpenSpec, код, тесты, `quality_scale.yaml`. Каждый компонент — собственный клон своего
+репозитория, так что коммит и отправка делаются в его папке:
+
+```bash
+cd integrations/eletechsup        # или libraries/eletechsup-modbus-library
+git status
+git commit -am "Explain a port held by a YAML setup (add-...)"
+git push origin main
+```
+
+Скрипт `tools/publish.py` остаётся для первичного переноса папки, у которой ещё нет клона:
 
 ```bash
 python tools/publish.py list
 python tools/publish.py ha-mtdx62 --message "Explain a port held by a YAML setup"
 ```
 
-Релиз (тег, заметки, PyPI) выполняют workflow в репозитории компонента.
+Релиз (тег, заметки, PyPI) выполняют workflow в репозитории компонента; перед тегом интеграции
+стоит прогнать `python tools/release.py check integrations/<domain>`.
 
 ## Требования и изменения
 
