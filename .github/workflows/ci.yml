@@ -35,6 +35,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+      - run: python -m pip install pytest pyyaml
       - run: python -m compileall -q tools
-      - name: publishing tool lists components without touching the network
+      - name: the publishing tool lists components without touching the network
         run: python tools/publish.py list
+      - name: the development tools pass their tests
+        run: python -m pytest tools/tests -q
+      - name: text files are UTF-8 without BOM, with LF, and free of scratch files
+        run: python tools/check_text.py

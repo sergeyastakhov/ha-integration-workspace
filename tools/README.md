@@ -28,8 +28,85 @@ python tools/publish.py ha-mtdx62 --message "Add the live check checklist"
 через переменные окружения `GIT_CONFIG_*`. Владелец репозитория — `GITHUB_OWNER`, по умолчанию
 `sergeyastakhov`; автор коммита — `GIT_AUTHOR_NAME` и `GIT_AUTHOR_EMAIL`.
 
+## flow_schema.py
+
+Показывает форму шага так, как её читает фронтенд Home Assistant: `default`, современные опции
+селектора и устаревший список, из которого фронтенд берёт первое значение.
+
+```bash
+python tools/flow_schema.py custom_components.eletechsup.config_flow:_user_schema
+python tools/flow_schema.py custom_components.eletechsup.config_flow:_user_schema --json
+```
+
+Запускается в окружении с Home Assistant. Правило: `conventions/config-flow-defaults`.
+
+## release.py
+
+Проверяет релиз до создания тега: версия совпадает с манифестом, файл заметок на тег есть, отчёт
+живой проверки есть (или релиз — pre-release), тег ещё не занят. Печатает команды владельцу и сам
+их не выполняет.
+
+```bash
+python tools/release.py check integrations/eletechsup
+python tools/release.py check integrations/eletechsup --print-commands
+python tools/release.py check integrations/eletechsup --pre-release
+```
+
+Правила: `conventions/marketplace-packaging`, `conventions/live-verification`.
+
+## check_marketplace.py
+
+Локальная часть проверок каталога: ключи и порядок манифеста, паритет переводов и правила ключей,
+размеры брендовых изображений, статусы `quality_scale.yaml`.
+
+```bash
+python tools/check_marketplace.py integrations/eletechsup
+```
+
+Нужен `PyYAML` (файл качества — YAML); размеры PNG читаются из заголовка, `Pillow` не нужен.
+Правила: `conventions/marketplace-packaging`, `conventions/localization`,
+`conventions/development-tools`.
+
+## live_check.py
+
+Создаёт скелет отчёта живой проверки из разделов `docs/live-check.md`; существующий отчёт не
+перезаписывает.
+
+```bash
+python tools/live_check.py new integrations/eletechsup --version 0.1.3
+```
+
+Правило: `conventions/live-verification`.
+
+## check_text.py
+
+Проверяет, что текстовые файлы в UTF-8 без BOM и с LF, а временные файлы не попали в индекс.
+
+```bash
+python tools/check_text.py            # файлы под git
+python tools/check_text.py --paths .  # обход каталога
+```
+
+В репозитории интеграции лежит копия в `scripts/check_text.py`: у него нет доступа к `tools/`
+рабочей области, а проверка нужна там, где меняются файлы. Правило:
+`conventions/workspace-file-safety`.
+
+## winshim/
+
+Заглушки `fcntl`, `resource` и плагин, отключающий сокет-запрет, — без них тестовый харнесс Home
+Assistant не загружается на Windows. Как запускать — `tools/winshim/README.md`; правило —
+`conventions/test-platform-matrix`.
+
+## tests/
+
+Тесты инструментов: чистые функции, без сети и без Home Assistant.
+
+```bash
+python -m pytest tools/tests -q
+```
+
 ## Что здесь не лежит
 
-Релизы (теги, заметки, публикация на PyPI) выполняются workflow в репозиториях компонентов:
+Релизы (теги, заметки, публикация на PyPI) выполняют workflow в репозиториях компонентов:
 `.github/workflows/publish.yml` библиотеки и `.github/workflows/ci.yml` интеграции. Локальные
-скрипты для этого держите в `.scratch/`, в репозиторий рабочей области они не попадают.
+черновики держите в `.scratch/`, в репозиторий рабочей области они не попадают.
