@@ -18,9 +18,12 @@ class ConfigTests(unittest.TestCase):
         config = load_bench_config()
         self.assertEqual(config.default_for("psu"), "dp832")
         self.assertEqual(config.default_for("load"), "dl3031a")
+        self.assertEqual(config.default_for("scope"), "mso5074")
         self.assertEqual(config.instrument("dp832").driver, "dp800")
         self.assertEqual(config.instrument("dp832").model, "DP832")
         self.assertIn("::SOCKET", config.instrument("dp832").resource)
+        self.assertIn("AWG", config.instrument("mso5074").options)
+        self.assertIn("PLA2216", config.instrument("mso5074").options)
 
     def test_unknown_instrument_names_available(self) -> None:
         config = load_bench_config()

@@ -1,6 +1,6 @@
 ---
 name: lab-bench
-description: Лабораторный стенд: управление источниками питания и электронными нагрузками по SCPI через pyvisa-py, с инвентарём приборов и драйверами по семействам. Использовать, когда задача требует подать напряжение или ток, снять ВАХ, проверить поведение устройства на ограничении тока/напряжения, прогнать ступенчатую нагрузку, откалибровать или поверить сенсор, снять длительный лог.
+description: Лабораторный стенд: управление источниками питания, электронными нагрузками и осциллографами по SCPI через pyvisa-py, с инвентарём приборов и драйверами по семействам. Использовать, когда задача требует подать напряжение или ток, снять ВАХ, проверить поведение устройства на ограничении тока/напряжения, прогнать ступенчатую нагрузку, откалибровать или поверить сенсор, снять осциллограмму или скриншот, снять длительный лог.
 ---
 
 # Лабораторный стенд: источники и нагрузки
@@ -18,6 +18,7 @@ description: Лабораторный стенд: управление исто�
 |---|---|---|---|
 | Rigol DP832 | `TCPIP0::192.168.1.90::5555::SOCKET` | 3 канала: CH1 30 В/3 А, CH2 30 В/3 А, CH3 5 В/3 А; OVP/OCP; таймер, анализатор, монитор (опции ACCURACY, ANALYZER, MONITOR, LAN, RS232, TRIGGER) | 00.01.14 |
 | Rigol DL3031A | `TCPIP0::192.168.1.98::5555::SOCKET` | 1 канал 150 В / 60 А / 350 Вт; CC/CV/CR/CW; LIST, BATTery, TRANsient (опции LAN, DIGITAL-IO, HIRES, SlewRate, Freq) | 00.01.05 |
+| Rigol MSO5074 | `TCPIP0::192.168.1.51::5555::SOCKET` | 4 аналоговых канала, 70 МГц, 8 GSa/s; измерения, waveform, скриншот BMP; установлены AWG, decode (COMP/EMBD/AUTO/FLEX/AUDIO/AERO), PWR, RL2, 4CH, PLA2216 | 00.01.03 |
 
 Драйвер работает через **pyvisa + pyvisa-py** (`ResourceManager("@py")`), а не через собственный
 сокет. Ресурс может быть raw-socket, VXI-11, USB или serial — список приборов и их ресурсы лежат в
@@ -35,9 +36,12 @@ pip install -r .agents/skills/lab-bench/requirements.txt
 |---|---|---|
 | DP800 / DP800A | `dp800` | DP831, DP831A, DP832, DP832A, DP821, DP821A, DP811, DP811A |
 | DL3000 | `dl3000` | DL3021, DL3021A, DL3031, DL3031A |
+| MSO5000 | `mso5000` | MSO5072, MSO5074, MSO5102, MSO5104, MSO5204, MSO5354 |
 
 Сводка каналов и ссылки на оригинальные PDF — `docs/README.md`. Пределы, число каналов,
 отрицательный CH3, Sense и двухдиапазонность DP811 берутся из таблицы моделей драйвера.
+У осциллографов модель задаёт полосу и число аналоговых каналов; цифровые каналы и AWG —
+опции, их наличие проверяйте на приборе.
 
 ## Инвентарь приборов
 
@@ -45,7 +49,7 @@ pip install -r .agents/skills/lab-bench/requirements.txt
 
 ```json
 {
-  "defaults": {"psu": "dp832", "load": "dl3031a"},
+  "defaults": {"psu": "dp832", "load": "dl3031a", "scope": "mso5074"},
   "instruments": {
     "dp832": {
       "driver": "dp800",
@@ -53,19 +57,27 @@ pip install -r .agents/skills/lab-bench/requirements.txt
       "resource": "TCPIP0::192.168.1.90::5555::SOCKET",
       "timeout": 3.0,
       "description": "Rigol DP832"
+    },
+    "mso5074": {
+      "driver": "mso5000",
+      "model": "MSO5074",
+      "resource": "TCPIP0::192.168.1.51::5555::SOCKET",
+      "timeout": 10.0,
+      "description": "Rigol MSO5074"
     }
   }
 }
 ```
 
-- `driver` — имя модуля в `scripts/drivers` (`dp800`, `dl3000`, …);
+- `driver` — имя модуля в `scripts/drivers` (`dp800`, `dl3000`, `mso5000`, …);
 - `model` — конкретная модель из поддерживаемого семейства;
 - `resource` — любая строка PyVISA; для raw-socket `TCPIP0::<ip>::5555::SOCKET`;
 - `timeout` — секунды;
-- `defaults` — какие записи брать для ролей `psu` и `load`.
+- `options` — установленные опции/аксессуары, если прибор не отдаёт их сам (`["AWG", "PLA2216"]`);
+- `defaults` — какие записи брать для ролей `psu`, `load` и `scope`.
 
-CLI принимает имена записей: `--psu dp832`, `--load dl3031a`, `--config другой.json`.
-`lab_bench.py list` показывает инвентарь, не открывая приборы.
+CLI принимает имена записей: `--psu dp832`, `--load dl3031a`, `--scope mso5074`,
+`--config другой.json`. `lab_bench.py list` показывает инвентарь, не открывая приборы.
 
 ## Новый прибор
 
@@ -135,6 +147,20 @@ with (
         print(psu.measure(1), psu.mode(1))
 ```
 
+Осциллограф:
+
+```python
+from drivers.mso5000 import Mso5000
+
+with Mso5000("TCPIP0::192.168.1.51::5555::SOCKET", "MSO5074") as scope:
+    print(scope.idn, scope.channel(1), scope.timebase())
+    print(scope.measure("VPP", 1))
+    scope.stop()
+    wave = scope.waveform(1)
+    scope.screenshot("scope.bmp")
+    scope.run()
+```
+
 Если приборы описаны в инвентаре, ресурс можно не писать:
 
 ```python
@@ -165,6 +191,8 @@ python .agents/skills/lab-bench/scripts/lab_bench.py sweep --channel 1 --start 0
 | `references/dp800-facts.md` | Каналы, точность, защиты, тайминги, `*RST`, память, ограничения, расхождения руководств |
 | `references/dl3000-commands.md` | Команды DL3000: `:SOURce` (CC/CV/CR/CW, LIST, BATT, TRAN, OCP/OPP), `:MEASure`/`:FETCh`, `:STATus`, `:SYSTem` |
 | `references/dl3000-facts.md` | Режимы, Von, диапазоны, защиты, точность, особенности прошивки |
+| `references/mso5000-commands.md` | Команды MSO5000: запуск, каналы, развёртка, триггер, измерения, waveform, скриншот |
+| `references/mso5000-facts.md` | MSO5074: связь, состояние без сигнала, `9.9E+37`, BMP-снимок, ограничения |
 | `references/bench-facts.md` | **Проверено на живых приборах**: идентификация, VISA-ресурсы и pyvisa-py, таймауты, реакция на выход за диапазон, ловушки |
 | `references/coverage.md` | Что обёрнуто в методы, а что доступно прямыми `write`/`query`; полный перечень возможностей семейств |
 | `docs/README.md` | Список моделей DP800/DL3000 и ссылки на оригинальные PDF |
@@ -192,6 +220,12 @@ python .agents/skills/lab-bench/scripts/lab_bench.py sweep --channel 1 --start 0
   readback, а выход догоняет уставку, поэтому короткие импульсы проверяйте ключом/генератором и
   осциллографом.
 - **Подробный разбор** — `references/scenarios.md`.
+- **Снять осциллограмму/скриншот MSO5074** — `scope-stop`, `scope.waveform(1)` (CSV),
+  `scope.screenshot("scope.bmp")`, затем `scope-run`; без сигнала частота приходит как
+  `9.9E+37`, драйвер возвращает `None`.
+- **Проверить опции** — `scope-options` (configured/reported/status), `scope-awg --on/--off`,
+  `scope-la --on/--off`; `*OPT?` может быть пуст, а `:SYSTem:OPTion:STATus?` — `0` при рабочих
+  AWG/LA. Конфигурация `options` — источник правды, команды не блокируются.
 
 ## Ловушки, на которых теряют время
 
@@ -206,6 +240,12 @@ python .agents/skills/lab-bench/scripts/lab_bench.py sweep --channel 1 --start 0
 - `Von` у DL3031A есть только в CC. При малом входном напряжении нагрузка может «не тянуть» ток
   не из-за неисправности, а из-за Von.
 - У DP832 нет sense-клемм: падение на проводах не компенсируется. 0.1 Ом при 3 А — это 0.3 В ошибки.
+- MSO5000 без входного сигнала отдаёт `9.9E+37` в частотных измерениях; драйвер превращает это в
+  `None`, а не в «частоту 10^38 Гц». Шум открытого входа — это не сигнал.
+- `:DISPlay:DATA?` у MSO5000 — BMP (~1,8 МБ), не PNG. `*OPT?` на живом MSO5074 вернул пустую
+  строку: наличие AWG/цифровых каналов проверяйте по опциям прибора, а не по этой строке.
+- У осциллографа нет выхода, поэтому `with Mso5000(...)` ничего не «выключает»; он только
+  закрывает VISA-сессию. Перед снятием waveform ставьте `scope.stop()`, после — `scope.run()`.
 - Команд калибровки у приборов нет вовсе: калибруется только панелью, «калибровка сенсора» —
   внешняя процедура.
 
@@ -219,6 +259,7 @@ python .agents/skills/lab-bench/scripts/lab_bench.py sweep --channel 1 --start 0
 | `scripts/base.py` | `ScpiDevice`: идентификация, статусы, `*SAV`/`*RCL` |
 | `scripts/drivers/dp800.py` | всё семейство DP800, `DRIVER = Dp800` |
 | `scripts/drivers/dl3000.py` | всё семейство DL3000, `DRIVER = Dl3000` |
+| `scripts/drivers/mso5000.py` | всё семейство MSO5000, `DRIVER = Mso5000` |
 | `scripts/bench.py` | `sweep_supply`, `power_cycle`, `SweepPoint` |
 
 `scripts/bench_config.py` читает инвентарь. Из Home Assistant вызывать через
@@ -238,7 +279,12 @@ python -m unittest discover -s . -p "test_*.py"     # офлайн, на фей�
 Проверено на живых приборах через pyvisa-py: идентификация, `list`/`id`/`state`, чтение состояния,
 уставки и чтение назад, отказ диапазонов, `:APPLy`, включение выхода CH3 без нагрузки (1–5 В,
 установление ≤ 20 мс), режимы DL3031A, ограничители VLIM/ILIM, смена режимов, таймаут и
-восстановление связи.
+восстановление связи. На MSO5074 проверены `scope-id`, `scope-state`, `stop`/`run`, измерение,
+waveform 1000 точек и BMP-скриншот; AWG (включение/выключение, 2 кГц/1 В), логический анализатор
+(`:LA:STATe`, D0, порог 1,4 В), decode (`:BUS1:MODE IIC`), DVM, счётчик, гистограмма, pass/fail
+и power analysis. Входы были свободны, поэтому это проверка связи и тракта, а не измерение
+реального сигнала. `*OPT?` и `:SYSTem:OPTion:STATus?` на этом экземпляре возвращают пусто/`0`,
+хотя опции работают; источник правды — `options` в инвентаре.
 **Не проверялись сценарии под нагрузкой** — на момент создания скилла к клеммам было подключено
 неизвестное оборудование, поэтому ступенчатая нагрузка и проверка ограничения тока описаны по
 документации, а не по живому прогону. Первый прогон §4–§7 из `workflows.md` проводите при

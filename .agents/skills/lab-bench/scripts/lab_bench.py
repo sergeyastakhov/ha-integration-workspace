@@ -13,6 +13,9 @@ Examples::
     python lab_bench.py load-set --mode CC --level 1 --on
     python lab_bench.py sweep --channel 1 --start 0 --stop 5 --step 1 --load-level 0.5
     python lab_bench.py limits --channel 1 --volts 5 --amps 0.5 --ovp 5.5 --ocp 0.6
+    python lab_bench.py scope-state
+    python lab_bench.py scope-waveform --channel 1 --csv scope.csv
+    python lab_bench.py scope-screenshot --path scope.bmp
 
 Every subcommand that energises something switches it off on exit, including on
 errors and Ctrl+C.
@@ -22,8 +25,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +37,7 @@ from bench_config import BenchConfig, load_bench_config
 from drivers import available_drivers, load_driver
 from drivers.dl3000 import Dl3000
 from drivers.dp800 import Dp800
+from drivers.mso5000 import Mso5000
 from transport import ScpiError
 
 
@@ -41,7 +47,12 @@ def open_instrument(
     """Build the driver selected by the inventory entry."""
     entry = config.instrument(name)
     driver = load_driver(entry.driver)
-    return driver(entry.resource, model=entry.model, timeout=timeout or entry.timeout)
+    return driver(
+        entry.resource,
+        model=entry.model,
+        timeout=timeout or entry.timeout,
+        options=entry.options,
+    )
 
 
 def psu_for(args: argparse.Namespace) -> Dp800:
@@ -50,6 +61,10 @@ def psu_for(args: argparse.Namespace) -> Dp800:
 
 def load_for(args: argparse.Namespace) -> Dl3000:
     return open_instrument(args.bench, args.load, args.timeout)
+
+
+def scope_for(args: argparse.Namespace) -> Mso5000:
+    return open_instrument(args.bench, args.scope, args.timeout)
 
 
 def emit(payload: Any, as_json: bool) -> None:
@@ -276,6 +291,197 @@ def cmd_limits(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_scope_id(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        emit(
+            {
+                "idn": scope.idn,
+                "model": scope.model,
+                "serial": scope.serial,
+                "firmware": scope.firmware,
+                "channels": scope.channel_count,
+                "options": list(scope.options),
+            },
+            args.json,
+        )
+    return 0
+
+
+def cmd_scope_state(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        tb = scope.timebase()
+        payload = {
+            "idn": scope.idn,
+            "channels": scope.channel_count,
+            "trigger": scope.trigger_status(),
+            "acquire": scope.acquire_type(),
+            "sample_rate": scope.sample_rate(),
+            "memory_depth": scope.memory_depth(),
+            "timebase": asdict(tb),
+            "channel_state": {
+                f"ch{ch}": asdict(scope.channel(ch))
+                for ch in range(1, scope.channel_count + 1)
+            },
+        }
+        emit(payload, args.json)
+    return 0
+
+
+def cmd_scope_run(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        scope.run()
+        emit({"running": scope.trigger_status()}, args.json)
+    return 0
+
+
+def cmd_scope_stop(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        scope.stop()
+        emit({"trigger": scope.trigger_status()}, args.json)
+    return 0
+
+
+def cmd_scope_single(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        scope.single()
+        emit({"trigger": scope.trigger_status()}, args.json)
+    return 0
+
+
+def cmd_scope_autoscale(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        scope.autoscale()
+        emit({"trigger": scope.trigger_status()}, args.json)
+    return 0
+
+
+def cmd_scope_measure(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        value = scope.measure(args.item, args.channel)
+        emit(
+            {"channel": args.channel, "item": args.item.upper(), "value": value},
+            args.json,
+        )
+    return 0
+
+
+def cmd_scope_waveform(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        wave = scope.waveform(args.channel)
+        target = Path(args.csv) if args.csv else None
+        if target is not None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(("time_s", "voltage_v"))
+                writer.writerows(zip(wave.time, wave.voltage, strict=True))
+        emit(
+            {
+                "channel": args.channel,
+                "points": len(wave.voltage),
+                "x_increment": wave.x_increment,
+                "x_origin": wave.x_origin,
+                "y_increment": wave.y_increment,
+                "y_origin": wave.y_origin,
+                "y_reference": wave.y_reference,
+                "csv": str(target) if target else None,
+            },
+            args.json,
+        )
+    return 0
+
+
+def cmd_scope_screenshot(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        target = scope.screenshot(args.path)
+        emit({"screenshot": str(target)}, args.json)
+    return 0
+
+
+def cmd_scope_options(args: argparse.Namespace) -> int:
+    known = {
+        "BW071",
+        "BW072",
+        "BW073",
+        "BW12",
+        "BW13",
+        "BW23",
+        "RL2",
+        "4CH",
+        "BND",
+        "COMP",
+        "EMBD",
+        "AUTO",
+        "FLEX",
+        "AUDIO",
+        "AERO",
+        "AWG",
+        "PWR",
+    }
+    with scope_for(args) as scope:
+        status = {}
+        for option in scope.options:
+            if option.upper() in known:
+                with contextlib.suppress(ScpiError):
+                    status[option] = scope.option_status(option)
+        emit(
+            {
+                "configured": list(scope.options),
+                "reported": list(scope.reported_options),
+                "reported_status": status,
+            },
+            args.json,
+        )
+    return 0
+
+
+def cmd_scope_awg(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        if any(
+            value is not None
+            for value in (
+                args.function,
+                args.frequency,
+                args.amplitude,
+                args.offset,
+                args.on,
+                args.off,
+            )
+        ):
+            state = scope.set_awg(
+                args.channel,
+                function=args.function,
+                frequency=args.frequency,
+                amplitude=args.amplitude,
+                offset=args.offset,
+                output=True if args.on else (False if args.off else None),
+            )
+        else:
+            state = scope.awg_state(args.channel)
+        emit(asdict(state), args.json)
+    return 0
+
+
+def cmd_scope_la(args: argparse.Namespace) -> int:
+    with scope_for(args) as scope:
+        if args.on or args.off:
+            scope.set_logic_analyzer(args.on)
+        if args.digital is not None:
+            scope.set_digital_channel(
+                args.digital,
+                display=True if args.display else (False if args.hide else None),
+                label=args.label,
+            )
+        payload = {
+            "state": scope.logic_analyzer_state(),
+            "size": scope.logic_size(),
+            "threshold_pod1": scope.logic_threshold(1),
+            "digital": asdict(scope.digital_channel(args.digital or 0)),
+        }
+        emit(payload, args.json)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Laboratory bench control")
     parser.add_argument(
@@ -287,6 +493,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--psu", default=None, help="PSU entry name from the inventory")
     parser.add_argument(
         "--load", default=None, help="load entry name from the inventory"
+    )
+    parser.add_argument(
+        "--scope", default=None, help="oscilloscope entry name from the inventory"
     )
     parser.add_argument(
         "--timeout",
@@ -302,6 +511,62 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("id", help="print both identities").set_defaults(func=cmd_id)
     sub.add_parser("state", help="dump both instruments").set_defaults(func=cmd_state)
+
+    sub.add_parser("scope-id", help="print oscilloscope identity").set_defaults(
+        func=cmd_scope_id
+    )
+    sub.add_parser("scope-state", help="dump oscilloscope settings").set_defaults(
+        func=cmd_scope_state
+    )
+    sub.add_parser("scope-run", help="start acquisition").set_defaults(
+        func=cmd_scope_run
+    )
+    sub.add_parser("scope-stop", help="stop acquisition").set_defaults(
+        func=cmd_scope_stop
+    )
+    sub.add_parser("scope-single", help="arm a single acquisition").set_defaults(
+        func=cmd_scope_single
+    )
+    sub.add_parser("scope-autoscale", help="run autoscale").set_defaults(
+        func=cmd_scope_autoscale
+    )
+
+    scope_measure = sub.add_parser("scope-measure", help="one scope measurement")
+    scope_measure.add_argument("--channel", type=int, default=1, choices=(1, 2, 3, 4))
+    scope_measure.add_argument("--item", default="VPP")
+    scope_measure.set_defaults(func=cmd_scope_measure)
+
+    scope_wave = sub.add_parser("scope-waveform", help="read a waveform to CSV")
+    scope_wave.add_argument("--channel", type=int, default=1, choices=(1, 2, 3, 4))
+    scope_wave.add_argument("--csv", type=Path, help="output CSV path")
+    scope_wave.set_defaults(func=cmd_scope_waveform)
+
+    scope_shot = sub.add_parser("scope-screenshot", help="save a BMP screenshot")
+    scope_shot.add_argument("--path", type=Path, default=Path("scope.bmp"))
+    scope_shot.set_defaults(func=cmd_scope_screenshot)
+
+    sub.add_parser(
+        "scope-options", help="show configured/reported options"
+    ).set_defaults(func=cmd_scope_options)
+
+    scope_awg = sub.add_parser("scope-awg", help="read or set the built-in AWG")
+    scope_awg.add_argument("--channel", type=int, default=1, choices=(1, 2))
+    scope_awg.add_argument("--function")
+    scope_awg.add_argument("--frequency", type=float)
+    scope_awg.add_argument("--amplitude", type=float)
+    scope_awg.add_argument("--offset", type=float)
+    scope_awg.add_argument("--on", action="store_true")
+    scope_awg.add_argument("--off", action="store_true")
+    scope_awg.set_defaults(func=cmd_scope_awg)
+
+    scope_la = sub.add_parser("scope-la", help="read or set the logic analyzer")
+    scope_la.add_argument("--on", action="store_true")
+    scope_la.add_argument("--off", action="store_true")
+    scope_la.add_argument("--digital", type=int, choices=range(16))
+    scope_la.add_argument("--display", action="store_true")
+    scope_la.add_argument("--hide", action="store_true")
+    scope_la.add_argument("--label")
+    scope_la.set_defaults(func=cmd_scope_la)
 
     psu_set = sub.add_parser("psu-set", help="set supply setpoints")
     psu_set.add_argument("--channel", type=int, default=1, choices=(1, 2, 3))
@@ -365,6 +630,8 @@ def _resolve_names(args: argparse.Namespace, bench: BenchConfig) -> None:
         args.psu = args.psu or bench.default_for("psu")
     if args.command in {"load-set", "load-off", "sweep", "id", "state"}:
         args.load = args.load or bench.default_for("load")
+    if args.command.startswith("scope-"):
+        args.scope = args.scope or bench.default_for("scope")
 
 
 def main(argv: list[str] | None = None) -> int:

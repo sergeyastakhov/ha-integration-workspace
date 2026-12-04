@@ -26,6 +26,24 @@
 | OCP/OPP-тест, триггер, slew | `write`/`query` |
 | Максимум/минимум, Wh, время разряда, waveform | `query(":MEASure:...")` |
 
+## MSO5000
+
+| Возможность | Как вызвать |
+|---|---|
+| Пуск/стоп/одиночный/автомасштаб | `run`, `stop`, `single`, `autoscale`, `trigger_status` |
+| Каналы | `channel`, `set_channel` (display/scale/offset/coupling/probe) |
+| Развёртка | `timebase`, `set_timebase` |
+| Триггер | `edge_trigger`, `trigger_source`; остальные типы — `write`/`query` |
+| Измерения | `measure`, `measure_many`; `MEASURE_ITEMS` |
+| AWG | `awg_state`, `set_awg`, `set_awg_output` |
+| Логический анализатор / PLA2216 | `logic_analyzer_state`, `set_logic_analyzer`, `digital_channel`, `set_digital_channel`, порог/размер |
+| Decode | `bus_mode`, `set_bus_mode`, `bus_display`; содержимое — raw |
+| Опции | `has_option`, `options` из инвентаря; `option_status` — только диагностика |
+| Осциллограмма | `waveform(channel)` → время/напряжение (BYTE/WORD/ASCII) |
+| Скриншот | `screenshot(path)` → BMP |
+| MATH, decode, DVM, histogram, power, counter | `write`/`query` по руководству |
+| Цифровые каналы/AWG | опции прибора; `write`/`query` |
+
 ## Почему так
 
 Сложные подсистемы (LIST, Battery, Transient, анализатор DP800) имеют десятки взаимозависимых

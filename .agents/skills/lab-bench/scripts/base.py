@@ -22,6 +22,7 @@ class ScpiDevice:
         port: int = 5555,
         timeout: float = 3.0,
         *,
+        options: tuple[str, ...] = (),
         verify_model: bool = True,
         manager: pyvisa.ResourceManager | None = None,
     ) -> None:
@@ -31,7 +32,9 @@ class ScpiDevice:
         self.model = ""
         self.serial = ""
         self.firmware = ""
-        self.options: tuple[str, ...] = ()
+        self.configured_options = tuple(options)
+        self.reported_options: tuple[str, ...] = ()
+        self.options: tuple[str, ...] = self.configured_options
         if verify_model:
             self.identify()
 
@@ -60,13 +63,16 @@ class ScpiDevice:
                 f"this driver expects a {self.model_marker} instrument"
             )
         try:
-            self.options = tuple(
+            self.reported_options = tuple(
                 opt.strip()
                 for opt in self.transport.query("*OPT?").split(",")
                 if opt.strip()
             )
         except ScpiError:
-            self.options = ()
+            self.reported_options = ()
+        self.options = tuple(
+            dict.fromkeys((*self.configured_options, *self.reported_options))
+        )
         return self.idn
 
     @property

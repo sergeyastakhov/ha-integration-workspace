@@ -1,7 +1,8 @@
 {
   "defaults": {
     "psu": "dp832",
-    "load": "dl3031a"
+    "load": "dl3031a",
+    "scope": "mso5074"
   },
   "instruments": {
     "dp832": {
@@ -17,6 +18,27 @@
       "resource": "TCPIP0::192.168.1.98::5555::SOCKET",
       "timeout": 3.0,
       "description": "Rigol DL3031A, 150 V / 60 A / 350 W electronic load"
+    },
+    "mso5074": {
+      "driver": "mso5000",
+      "model": "MSO5074",
+      "resource": "TCPIP0::192.168.1.51::5555::SOCKET",
+      "timeout": 10.0,
+      "description": "Rigol MSO5074, 4 channels, 70 MHz, 8 GSa/s",
+      "options": [
+        "AWG",
+        "COMP",
+        "EMBD",
+        "AUTO",
+        "FLEX",
+        "AUDIO",
+        "AERO",
+        "PWR",
+        "RL2",
+        "4CH",
+        "BND",
+        "PLA2216"
+      ]
     }
   }
 }

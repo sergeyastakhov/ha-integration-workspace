@@ -200,6 +200,39 @@ class PyVisaTransport:
                 _LOGGER.debug("retrying query after timeout: %s", command)
 
     # -- typed helpers -----------------------------------------------------
+    def query_binary(
+        self,
+        command: str,
+        *,
+        datatype: str = "B",
+        container: type = bytes,
+        timeout: float | None = None,
+    ) -> bytes:
+        """Query a binary block (waveform, screenshot) and return raw bytes."""
+        with self._lock:
+            self.open()
+            assert self._session is not None
+            previous = self._session.timeout
+            if timeout is not None:
+                self._session.timeout = round(timeout * 1000)
+            try:
+                result = self._session.query_binary_values(
+                    command,
+                    datatype=datatype,
+                    is_big_endian=False,
+                    container=container,
+                )
+                return bytes(result)
+            except VisaIOError as exc:
+                self.close()
+                code = getattr(exc, "error_code", None)
+                if code == StatusCode.error_timeout:
+                    raise ScpiTimeout(f"timeout waiting for {command!r}") from exc
+                raise ScpiError(f"{command!r} failed: {exc}") from exc
+            finally:
+                if self._session is not None:
+                    self._session.timeout = previous
+
     def query_float(self, command: str) -> float:
         raw = self.query(command)
         try:

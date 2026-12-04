@@ -20,7 +20,8 @@ Shape::
     }
 
 ``driver`` names a module in ``scripts/drivers``; ``resource`` is any PyVISA resource string
-(raw socket, VXI-11, USB, serial).  ``timeout`` is in seconds.
+(raw socket, VXI-11, USB, serial).  ``timeout`` is in seconds.  ``options`` lists installed
+features when the instrument does not report them reliably (e.g. MSO5000 AWG/PLA2216).
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ class InstrumentConfig:
     resource: str
     timeout: float = 3.0
     description: str = ""
+    options: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +115,7 @@ def load_bench_config(path: str | Path | None = None) -> BenchConfig:
         resource = entry.get("resource")
         timeout = entry.get("timeout", 3.0)
         description = entry.get("description", "")
+        raw_options = entry.get("options", [])
         if not isinstance(driver, str):
             raise TypeError(f"{source}: instrument {name!r} driver must be a string")
         if not driver:
@@ -133,6 +136,15 @@ def load_bench_config(path: str | Path | None = None) -> BenchConfig:
             raise TypeError(
                 f"{source}: instrument {name!r} description must be a string"
             )
+        if not isinstance(raw_options, list):
+            raise TypeError(f"{source}: instrument {name!r} options must be a list")
+        options: list[str] = []
+        for option in raw_options:
+            if not isinstance(option, str) or not option.strip():
+                raise TypeError(
+                    f"{source}: instrument {name!r} options must be non-empty strings"
+                )
+            options.append(option.strip().upper())
         instruments[name] = InstrumentConfig(
             name=name,
             driver=driver,
@@ -140,6 +152,7 @@ def load_bench_config(path: str | Path | None = None) -> BenchConfig:
             resource=resource.strip(),
             timeout=float(timeout),
             description=description,
+            options=tuple(options),
         )
 
     raw_defaults = raw.get("defaults", {})

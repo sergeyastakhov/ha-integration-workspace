@@ -58,6 +58,7 @@ class Dl3000(ScpiDevice):
         port: int = 5555,
         timeout: float = 3.0,
         *,
+        options: tuple[str, ...] = (),
         verify_model: bool = True,
         manager: object | None = None,
     ) -> None:
@@ -68,7 +69,12 @@ class Dl3000(ScpiDevice):
         self.model_name = model
         self._model = MODELS[model]
         super().__init__(
-            resource, port, timeout, verify_model=verify_model, manager=manager
+            resource,
+            port,
+            timeout,
+            options=options,
+            verify_model=verify_model,
+            manager=manager,
         )
         if verify_model and self.model.upper() != model.upper():
             raise InstrumentError(
