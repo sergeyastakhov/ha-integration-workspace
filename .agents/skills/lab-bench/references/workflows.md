@@ -2,7 +2,9 @@
 
 Рецепты для задач, ради которых стенд существует: проверка поведения устройства под разными
 напряжениями и токами, ступенчатая нагрузка, калибровка и поверка сенсоров, длительные прогоны.
-Код рассчитан на `scripts/rigol_scpi.py` (импортируется из той же папки) и стандартную библиотеку.
+Код рассчитан на `scripts/drivers/*.py` (pyvisa-py) и `config/instruments.json`. В примерах ниже
+короткий адрес `Dp800("192.168.1.90", "DP832")` допустим: драйвер превращает его в
+`TCPIP0::192.168.1.90::5555::SOCKET`; в новом коде лучше брать ресурс из инвентаря.
 
 ## 0. Инварианты, которые не обсуждаются
 
@@ -23,9 +25,10 @@
 ## 1. Подключение и проверка
 
 ```python
-from rigol_scpi import Dl3031A, Dp832
+from drivers.dl3000 import Dl3000
+from drivers.dp800 import Dp800
 
-with Dp832("192.168.1.90") as psu, Dl3031A("192.168.1.98") as load:
+with Dp800("192.168.1.90", "DP832") as psu, Dl3000("192.168.1.98", "DL3031A") as load:
     print(psu.idn, psu.options)
     print(load.idn, load.options)
     print("outputs:", [psu.output_state(ch) for ch in psu.CHANNELS])
@@ -38,7 +41,7 @@ with Dp832("192.168.1.90") as psu, Dl3031A("192.168.1.98") as load:
 ## 2. Уставка канала и проверка
 
 ```python
-with Dp832("192.168.1.90") as psu, psu.outputs_disabled():
+with Dp800("192.168.1.90", "DP832") as psu, psu.outputs_disabled():
     psu.set_voltage(1, 5.0)
     psu.set_current(1, 0.2)
     psu.set_ovp(1, 5.5)          # включает OVP: по умолчанию защиты выключены
@@ -54,11 +57,12 @@ with Dp832("192.168.1.90") as psu, psu.outputs_disabled():
 
 ```python
 import csv
-from rigol_scpi import Dp832, sweep_supply
+from bench import sweep_supply
+from drivers.dp800 import Dp800
 
 points = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0]   # вниз — проверка гистерезиса
 
-with Dp832("192.168.1.90") as psu:
+with Dp800("192.168.1.90", "DP832") as psu:
     rows = sweep_supply(psu, channel=1, voltages=points, settle=0.4)
 
 with open("sweep.csv", "w", newline="", encoding="utf-8") as handle:
@@ -79,9 +83,10 @@ with open("sweep.csv", "w", newline="", encoding="utf-8") as handle:
 
 ```python
 import time
-from rigol_scpi import Dl3031A, Dp832
+from drivers.dl3000 import Dl3000
+from drivers.dp800 import Dp800
 
-with Dp832("192.168.1.90") as psu, Dl3031A("192.168.1.98") as load:
+with Dp800("192.168.1.90", "DP832") as psu, Dl3000("192.168.1.98", "DL3031A") as load:
     with psu.outputs_disabled(), load.input_disabled():
         psu.set_voltage(1, 12.0)
         psu.set_current(1, 0.25)          # предел, который проверяем
@@ -107,11 +112,12 @@ with Dp832("192.168.1.90") as psu, Dl3031A("192.168.1.98") as load:
 
 ```python
 import time
-from rigol_scpi import Dl3031A, Dp832
+from drivers.dl3000 import Dl3000
+from drivers.dp800 import Dp800
 
 profile = [(0.0, 1.0), (0.5, 1.0), (1.0, 2.0), (0.0, 1.0)]   # (ток, выдержка, с)
 
-with Dp832("192.168.1.90") as psu, Dl3031A("192.168.1.98") as load:
+with Dp800("192.168.1.90", "DP832") as psu, Dl3000("192.168.1.98", "DL3031A") as load:
     with psu.outputs_disabled(), load.input_disabled():
         psu.set_voltage(1, 5.0)
         psu.set_current(1, 3.0)
@@ -142,12 +148,13 @@ with Dp832("192.168.1.90") as psu, Dl3031A("192.168.1.98") as load:
 import time
 from collections.abc import Callable
 
-from rigol_scpi import Dp832, Measurement
+from drivers.dp800 import Dp800
+from transport import Measurement
 
 Point = tuple[float, float, Measurement]   # (уставка, показание эталона, показание DP832)
 
 
-def take_branch(psu: Dp832, channel: int, points: list[float],
+def take_branch(psu: Dp800, channel: int, points: list[float],
                 read_reference: Callable[[], float], settle: float) -> list[Point]:
     rows: list[Point] = []
     with psu.outputs_disabled():
@@ -172,7 +179,7 @@ def linear_fit(points: list[Point]) -> tuple[float, float, float]:
 
 
 up = [1.0, 2.0, 3.0, 4.0, 5.0]
-with Dp832("192.168.1.90") as psu:
+with Dp800("192.168.1.90", "DP832") as psu:
     forward = take_branch(psu, 1, up, read_reference=dmm.read_voltage, settle=1.0)
     backward = take_branch(psu, 1, up[::-1], read_reference=dmm.read_voltage, settle=1.0)
 
@@ -193,9 +200,9 @@ print(f"y = {slope:.6f}*x + {offset:.6f}; остаток {residual:.6f}; гис�
 ## 7. Проверка защиты по напряжению (OVP)
 
 ```python
-from rigol_scpi import Dp832
+from drivers.dp800 import Dp800
 
-with Dp832("192.168.1.90") as psu, psu.outputs_disabled():
+with Dp800("192.168.1.90", "DP832") as psu, psu.outputs_disabled():
     psu.set_voltage(1, 5.0)
     psu.set_current(1, 0.1)
     psu.set_ovp(1, 5.5, enable=True)
@@ -214,9 +221,9 @@ with Dp832("192.168.1.90") as psu, psu.outputs_disabled():
 
 ```python
 import csv, time
-from rigol_scpi import Dp832
+from drivers.dp800 import Dp800
 
-with Dp832("192.168.1.90") as psu, psu.outputs_disabled(), open("log.csv", "w", newline="") as handle:
+with Dp800("192.168.1.90", "DP832") as psu, psu.outputs_disabled(), open("log.csv", "w", newline="") as handle:
     writer = csv.writer(handle)
     writer.writerow(["t", "v", "i", "p", "mode"])
     psu.set_voltage(1, 5.0)
@@ -231,5 +238,5 @@ with Dp832("192.168.1.90") as psu, psu.outputs_disabled(), open("log.csv", "w", 
         time.sleep(1.0)
 ```
 
-При часовом прогоне держите таймаут сокета не меньше 3 с и логируйте `psu.errors()` раз в минуту:
-очередь ошибок читается с удалением, поэтому она же служит счётчиком сбоев.
+При часовом прогоне держите таймаут VISA-сессии не меньше 3 с и логируйте `psu.errors()` раз в
+минуту: очередь ошибок читается с удалением, поэтому она же служит счётчиком сбоев.

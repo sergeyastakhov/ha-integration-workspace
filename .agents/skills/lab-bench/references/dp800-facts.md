@@ -1,4 +1,4 @@
-# DP832 — факты для автоматизации (SCPI)
+# DP800 — факты для автоматизации (SCPI)
 
 Источники: **PG** = `dp800-programming.txt` (DP800 Programming Guide, PGH03108-1110), **UG** = `dp800-userguide.txt` (DP800 User's Guide).
 Цифра — маркер `===== PAGE n/NNN =====` (номер страницы в PDF-вьюере). Печатная страница UG: гл. 2 = n − 36, гл. 5 = n − 122; PG: гл. 2 = n − 24.

@@ -1,4 +1,4 @@
-"""Offline tests for rigol_scpi against a fake SCPI socket.
+"""Offline tests for the SCPI drivers against a fake SCPI socket.
 
 Run from this folder::
 
@@ -16,8 +16,12 @@ import re
 import socket
 import threading
 import unittest
+from unittest.mock import patch
 
-from rigol_scpi import Dl3031A, Dp832, InstrumentError, ScpiTimeout, sweep_supply
+from bench import power_cycle, sweep_supply
+from drivers.dl3000 import Dl3000
+from drivers.dp800 import Dp800
+from transport import InstrumentError, ScpiTimeout
 
 LONG_MODES = {"CURR": "CURRENT", "VOLT": "VOLTAGE", "RES": "RESISTANCE", "POW": "POWER"}
 
@@ -174,7 +178,7 @@ class FakeInstrument:
 class TransportTests(unittest.TestCase):
     def setUp(self) -> None:
         self.fake = FakeInstrument("RIGOL TECHNOLOGIES,DP832,SN-TEST,00.01.14")
-        self.psu = Dp832("127.0.0.1", port=self.fake.port, timeout=0.2)
+        self.psu = Dp800("127.0.0.1", "DP832", port=self.fake.port, timeout=0.2)
 
     def tearDown(self) -> None:
         self.psu.close()
@@ -187,7 +191,12 @@ class TransportTests(unittest.TestCase):
 
     def test_wrong_model_is_refused(self) -> None:
         with self.assertRaises(InstrumentError):
-            Dl3031A("127.0.0.1", port=self.fake.port, timeout=0.2)
+            Dl3000(
+                "127.0.0.1",
+                "DL3031A",
+                port=self.fake.port,
+                timeout=0.2,
+            )
 
     def test_roundtrip(self) -> None:
         self.psu.set_voltage(1, 5.0)
@@ -223,7 +232,7 @@ class TransportTests(unittest.TestCase):
 class LoadTests(unittest.TestCase):
     def setUp(self) -> None:
         self.fake = FakeInstrument("RIGOL TECHNOLOGIES,DL3031A,SN-LOAD,00.01.05")
-        self.load = Dl3031A("127.0.0.1", port=self.fake.port, timeout=0.2)
+        self.load = Dl3000("127.0.0.1", "DL3031A", port=self.fake.port, timeout=0.2)
 
     def tearDown(self) -> None:
         self.load.close()
@@ -271,7 +280,13 @@ class TimeoutPolicyTests(unittest.TestCase):
                 accepted.append(client)
 
         threading.Thread(target=accept, daemon=True).start()
-        device = Dp832("127.0.0.1", port=port, timeout=0.2, verify_model=False)
+        device = Dp800(
+            "127.0.0.1",
+            "DP832",
+            port=port,
+            timeout=0.2,
+            verify_model=False,
+        )
         try:
             with self.assertRaises(ScpiTimeout):
                 device.query(":IDN?")
@@ -280,6 +295,83 @@ class TimeoutPolicyTests(unittest.TestCase):
             for client in accepted:
                 client.close()
             server.close()
+
+
+class PowerCycleTests(unittest.TestCase):
+    class FakePsu:
+        def __init__(self) -> None:
+            self.calls: list[tuple] = []
+
+        def limits(self, channel: int) -> tuple[float, float]:
+            self.calls.append(("limits", channel))
+            return (30.0, 3.0)
+
+        def output(self, channel: int, on: bool) -> None:
+            self.calls.append(("output", channel, on))
+
+        def set_voltage(self, channel: int, volts: float) -> float:
+            self.calls.append(("set_voltage", channel, volts))
+            return volts
+
+        def set_current(self, channel: int, amps: float) -> float:
+            self.calls.append(("set_current", channel, amps))
+            return amps
+
+    def test_power_cycle_switches_off_before_setpoints(self) -> None:
+        psu = self.FakePsu()
+        with patch("bench.time.sleep") as sleep:
+            power_cycle(psu, channel=1, volts=12.0, amps=0.1)
+        self.assertEqual(
+            psu.calls,
+            [
+                ("limits", 1),
+                ("output", 1, False),
+                ("set_voltage", 1, 12.0),
+                ("set_current", 1, 0.1),
+                ("output", 1, True),
+            ],
+        )
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [3.0, 2.5])
+
+
+class ModelTests(unittest.TestCase):
+    """The family driver keeps model-specific limits without touching hardware."""
+
+    def test_dp831_negative_channel(self) -> None:
+        psu = Dp800(
+            "TCPIP0::127.0.0.1::1::SOCKET",
+            "DP831",
+            timeout=0.2,
+            verify_model=False,
+        )
+        self.assertEqual(psu.limits(3), (0.0, 2.0))
+        self.assertEqual(psu.channels[3].min_voltage, -30.0)
+        self.assertEqual(len(psu.channels), 3)
+
+    def test_dp811_dual_range(self) -> None:
+        psu = Dp800(
+            "TCPIP0::127.0.0.1::1::SOCKET",
+            "DP811A",
+            timeout=0.2,
+            verify_model=False,
+        )
+        self.assertEqual(psu.limits(1), (20.0, 10.0))
+        self.assertEqual(psu.channels[1].ranges[1].key, "P40V")
+
+    def test_dl3021_limits(self) -> None:
+        load = Dl3000(
+            "TCPIP0::127.0.0.1::1::SOCKET",
+            "DL3021",
+            timeout=0.2,
+            verify_model=False,
+        )
+        self.assertEqual(load.max_current, 40.0)
+        self.assertEqual(load.max_power, 200.0)
+        self.assertEqual(load.current_ranges, (4.0, 40.0))
+
+    def test_unsupported_model_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            Dp800("TCPIP0::127.0.0.1::1::SOCKET", "DP999", verify_model=False)
 
 
 if __name__ == "__main__":

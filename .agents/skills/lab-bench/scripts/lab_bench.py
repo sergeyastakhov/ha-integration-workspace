@@ -1,17 +1,19 @@
 """Command line access to the bench instruments.
 
+The instrument inventory lives in ``../config/instruments.json``; select an
+entry by name with ``--psu`` / ``--load`` or rely on the configured defaults.
+
 Examples::
 
-    python rigol_bench.py id
-    python rigol_bench.py state
-    python rigol_bench.py psu-set --channel 1 --volts 5 --amps 0.5 --on
-    python rigol_bench.py psu-off
-    python rigol_bench.py load-set --mode CC --level 1 --on
-    python rigol_bench.py sweep --channel 1 --start 0 --stop 5 --step 1 --load-level 0.5
-    python rigol_bench.py limits --channel 1 --volts 5 --amps 0.5 --ovp 5.5 --ocp 0.6
+    python lab_bench.py list
+    python lab_bench.py id
+    python lab_bench.py state
+    python lab_bench.py psu-set --channel 1 --volts 5 --amps 0.5 --on
+    python lab_bench.py psu-off
+    python lab_bench.py load-set --mode CC --level 1 --on
+    python lab_bench.py sweep --channel 1 --start 0 --stop 5 --step 1 --load-level 0.5
+    python lab_bench.py limits --channel 1 --volts 5 --amps 0.5 --ovp 5.5 --ocp 0.6
 
-Hosts default to the bench addresses and can be overridden with ``--psu``,
-``--load`` or the ``RIGOL_PSU_HOST`` / ``RIGOL_LOAD_HOST`` environment variables.
 Every subcommand that energises something switches it off on exit, including on
 errors and Ctrl+C.
 """
@@ -21,14 +23,33 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import sys
+from pathlib import Path
 from typing import Any
 
-from rigol_scpi import Dl3031A, Dp832, ScpiError, sweep_supply
+from bench import sweep_supply
+from bench_config import BenchConfig, load_bench_config
+from drivers import available_drivers, load_driver
+from drivers.dl3000 import Dl3000
+from drivers.dp800 import Dp800
+from transport import ScpiError
 
-DEFAULT_PSU = os.environ.get("RIGOL_PSU_HOST", "192.168.1.90")
-DEFAULT_LOAD = os.environ.get("RIGOL_LOAD_HOST", "192.168.1.98")
+
+def open_instrument(
+    config: BenchConfig, name: str, timeout: float | None = None
+) -> Any:
+    """Build the driver selected by the inventory entry."""
+    entry = config.instrument(name)
+    driver = load_driver(entry.driver)
+    return driver(entry.resource, model=entry.model, timeout=timeout or entry.timeout)
+
+
+def psu_for(args: argparse.Namespace) -> Dp800:
+    return open_instrument(args.bench, args.psu, args.timeout)
+
+
+def load_for(args: argparse.Namespace) -> Dl3000:
+    return open_instrument(args.bench, args.load, args.timeout)
 
 
 def emit(payload: Any, as_json: bool) -> None:
@@ -40,9 +61,9 @@ def emit(payload: Any, as_json: bool) -> None:
             print(f"{key}: {value}")
 
 
-def psu_state(psu: Dp832) -> dict[str, Any]:
+def psu_state(psu: Dp800) -> dict[str, Any]:
     channels = {}
-    for channel in psu.CHANNELS:
+    for channel in psu.channels:
         volts, amps = psu.setpoint(channel)
         reading = psu.measure(channel)
         channels[f"ch{channel}"] = {
@@ -60,7 +81,7 @@ def psu_state(psu: Dp832) -> dict[str, Any]:
     return {"idn": psu.idn, "channels": channels}
 
 
-def load_state(load: Dl3031A) -> dict[str, Any]:
+def load_state(load: Dl3000) -> dict[str, Any]:
     reading = load.measure()
     return {
         "idn": load.idn,
@@ -76,16 +97,36 @@ def load_state(load: Dl3031A) -> dict[str, Any]:
     }
 
 
+def cmd_list(args: argparse.Namespace) -> int:
+    config = args.bench
+    payload = {
+        "config": str(config.source),
+        "defaults": dict(config.defaults),
+        "available_drivers": available_drivers(),
+        "instruments": {
+            name: {
+                "driver": entry.driver,
+                "model": entry.model,
+                "resource": entry.resource,
+                "timeout": entry.timeout,
+                "description": entry.description,
+            }
+            for name, entry in config.instruments.items()
+        },
+    }
+    emit(payload, args.json)
+    return 0
+
+
 def cmd_id(args: argparse.Namespace) -> int:
-    with (
-        Dp832(args.psu, timeout=args.timeout) as psu,
-        Dl3031A(args.load, timeout=args.timeout) as load,
-    ):
+    with psu_for(args) as psu, load_for(args) as load:
         emit(
             {
                 "psu": psu.idn,
+                "psu_resource": psu.transport.resource,
                 "psu_options": list(psu.options),
                 "load": load.idn,
+                "load_resource": load.transport.resource,
                 "load_options": list(load.options),
             },
             args.json,
@@ -94,16 +135,13 @@ def cmd_id(args: argparse.Namespace) -> int:
 
 
 def cmd_state(args: argparse.Namespace) -> int:
-    with (
-        Dp832(args.psu, timeout=args.timeout) as psu,
-        Dl3031A(args.load, timeout=args.timeout) as load,
-    ):
+    with psu_for(args) as psu, load_for(args) as load:
         emit({"psu": psu_state(psu), "load": load_state(load)}, args.json)
     return 0
 
 
 def cmd_psu_set(args: argparse.Namespace) -> int:
-    with Dp832(args.psu, timeout=args.timeout) as psu:
+    with psu_for(args) as psu:
         try:
             if args.volts is not None:
                 psu.set_voltage(args.channel, args.volts)
@@ -123,14 +161,14 @@ def cmd_psu_set(args: argparse.Namespace) -> int:
 
 
 def cmd_psu_off(args: argparse.Namespace) -> int:
-    with Dp832(args.psu, timeout=args.timeout) as psu:
+    with psu_for(args) as psu:
         psu.outputs_off()
-        emit({"outputs": {ch: psu.output_state(ch) for ch in psu.CHANNELS}}, args.json)
+        emit({"outputs": {ch: psu.output_state(ch) for ch in psu.channels}}, args.json)
     return 0
 
 
 def cmd_load_set(args: argparse.Namespace) -> int:
-    with Dl3031A(args.load, timeout=args.timeout) as load:
+    with load_for(args) as load:
         try:
             if load.function_mode() != "FIX":
                 print(
@@ -164,7 +202,7 @@ def cmd_load_set(args: argparse.Namespace) -> int:
 
 
 def cmd_load_off(args: argparse.Namespace) -> int:
-    with Dl3031A(args.load, timeout=args.timeout) as load:
+    with load_for(args) as load:
         load.input(False)
         emit({"input": load.input_state()}, args.json)
     return 0
@@ -177,10 +215,10 @@ def cmd_sweep(args: argparse.Namespace) -> int:
         points.append(round(value, 6))
         value += args.step
     rows: list[dict[str, Any]] = []
-    with Dp832(args.psu, timeout=args.timeout) as psu:
+    with psu_for(args) as psu:
         try:
             if args.load_level is not None:
-                with Dl3031A(args.load, timeout=args.timeout) as load:
+                with load_for(args) as load:
                     if not load.input_state():
                         load.set_mode("CC")
                         load.set_level(args.load_level, "CC")
@@ -197,7 +235,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
 
 
 def _run_sweep(
-    psu: Dp832, args: argparse.Namespace, points: list[float]
+    psu: Dp800, args: argparse.Namespace, points: list[float]
 ) -> list[dict[str, Any]]:
     rows = []
     for row in sweep_supply(psu, args.channel, points, settle=args.settle):
@@ -214,7 +252,7 @@ def _run_sweep(
 
 def cmd_limits(args: argparse.Namespace) -> int:
     """Raise the current limit until the supply leaves CV, then report."""
-    with Dp832(args.psu, timeout=args.timeout) as psu:
+    with psu_for(args) as psu:
         try:
             psu.set_voltage(args.channel, args.volts)
             psu.set_current(args.channel, args.amps)
@@ -239,15 +277,29 @@ def cmd_limits(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Rigol DP832 / DL3031A bench control")
-    parser.add_argument("--psu", default=DEFAULT_PSU, help="DP832 address")
-    parser.add_argument("--load", default=DEFAULT_LOAD, help="DL3031A address")
+    parser = argparse.ArgumentParser(description="Laboratory bench control")
     parser.add_argument(
-        "--timeout", type=float, default=3.0, help="socket timeout, seconds"
+        "--config",
+        type=Path,
+        default=None,
+        help="instrument inventory (default: ../config/instruments.json)",
+    )
+    parser.add_argument("--psu", default=None, help="PSU entry name from the inventory")
+    parser.add_argument(
+        "--load", default=None, help="load entry name from the inventory"
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="override the entry timeout, seconds",
     )
     parser.add_argument("--json", action="store_true", help="machine readable output")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("list", help="list configured instruments").set_defaults(
+        func=cmd_list
+    )
     sub.add_parser("id", help="print both identities").set_defaults(func=cmd_id)
     sub.add_parser("state", help="dump both instruments").set_defaults(func=cmd_state)
 
@@ -304,11 +356,24 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_names(args: argparse.Namespace, bench: BenchConfig) -> None:
+    """Fill the role names from the inventory defaults."""
+    args.bench = bench
+    if args.command == "list":
+        return
+    if args.command in {"psu-set", "psu-off", "sweep", "limits", "id", "state"}:
+        args.psu = args.psu or bench.default_for("psu")
+    if args.command in {"load-set", "load-off", "sweep", "id", "state"}:
+        args.load = args.load or bench.default_for("load")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        bench = load_bench_config(args.config)
+        _resolve_names(args, bench)
         return int(args.func(args))
-    except (ScpiError, ValueError) as exc:
+    except (ScpiError, ValueError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

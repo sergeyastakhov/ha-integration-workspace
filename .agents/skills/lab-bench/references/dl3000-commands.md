@@ -1,4 +1,4 @@
-# DL3031A — справочник SCPI-команд
+# DL3000 — справочник SCPI-команд
 
 Источник: **RIGOL DL3000 Series Programming Guide**, PGJ01105-1110, 96 с. (Apr. 2019, ПО 00.01.04),
 файл `.scratch/rigol/text/dl3000-programming.txt`. Колонка «Стр.» — печатная страница руководства /

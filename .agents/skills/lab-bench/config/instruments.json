@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "psu": "dp832",
+    "load": "dl3031a"
+  },
+  "instruments": {
+    "dp832": {
+      "driver": "dp800",
+      "model": "DP832",
+      "resource": "TCPIP0::192.168.1.90::5555::SOCKET",
+      "timeout": 3.0,
+      "description": "Rigol DP832, 3 channels, 30/30/5 V, 3 A"
+    },
+    "dl3031a": {
+      "driver": "dl3000",
+      "model": "DL3031A",
+      "resource": "TCPIP0::192.168.1.98::5555::SOCKET",
+      "timeout": 3.0,
+      "description": "Rigol DL3031A, 150 V / 60 A / 350 W electronic load"
+    }
+  }
+}

@@ -35,6 +35,10 @@ config/
 home-assistant.log
 home-assistant_v2.db
 
+# Скилл lab-bench хранит свой инвентарь приборов в config/, это не HA-конфиг
+!.agents/skills/lab-bench/config/
+!.agents/skills/lab-bench/config/**
+
 # Редакторы и ОС
 .vscode/
 .idea/
