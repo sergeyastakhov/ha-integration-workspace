@@ -80,16 +80,50 @@ python tools/live_check.py new integrations/eletechsup --version 0.1.3
 
 ## check_text.py
 
-Проверяет, что текстовые файлы в UTF-8 без BOM и с LF, а временные файлы не попали в индекс.
+Проверяет, что текстовые файлы в UTF-8 без BOM и с LF, не содержат `U+FFFD`, а временные файлы не
+попали в индекс. Файл, который перестал быть UTF-8, называется, а не пропускается; двоичные файлы
+по расширению и по нулевому байту не проверяются.
 
 ```bash
-python tools/check_text.py            # файлы под git
-python tools/check_text.py --paths .  # обход каталога
+python tools/check_text.py                 # что git сохранит (индекс)
+python tools/check_text.py --staged        # то же, явно для pre-commit
+python tools/check_text.py --working-tree  # отслеживаемые файлы на диске, включая несохранённое
+python tools/check_text.py --paths .       # обход каталога
 ```
+
+В режиме `--working-tree` CRLF не считается проблемой: checkout может материализовать его, а git
+хранит LF благодаря `.gitattributes`; индекс и CI проверяют настоящий текст. BOM, не-UTF-8 и `U+FFFD`
+ловятся в обоих режимах.
 
 В репозитории интеграции лежит копия в `scripts/check_text.py`: у него нет доступа к `tools/`
 рабочей области, а проверка нужна там, где меняются файлы. Правило:
 `conventions/workspace-file-safety`.
+
+## text_edit.py
+
+Безопасные правки текста вместо конвейера оболочки: строгий UTF-8, LF, атомарная запись, проверка
+числа совпадений. Без `--write` — только план.
+
+```bash
+python tools/text_edit.py replace docs/file.md "старое" "новое" --write
+python tools/text_edit.py replace tasks.md "- [ ]" "- [x]" --all --write
+python tools/text_edit.py toggle-tasks openspec/changes/x/tasks.md --write
+python tools/text_edit.py verify docs/file.md
+python tools/text_edit.py recover docs/file.md --from cp1251 --write
+```
+
+BOM и CRLF по умолчанию считаются ошибкой; `--normalize` явно переписывает файл в UTF-8 с LF.
+`recover` отменяет round trip, который оставляет PowerShell после чтения UTF-8 как cp1251.
+
+## install_hooks.py
+
+Ставит `.git/hooks/pre-commit`, который запускает `check_text.py --staged` (или
+`scripts/check_text.py` в репозитории компонента). Чужой hook не перезаписывается без `--force`.
+
+```bash
+python tools/install_hooks.py
+python tools/install_hooks.py --force
+```
 
 ## winshim/
 
