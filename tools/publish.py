@@ -36,6 +36,10 @@ AUTHOR_NAME = os.environ.get("GIT_AUTHOR_NAME", "Sergey Astakhov")
 AUTHOR_EMAIL = os.environ.get("GIT_AUTHOR_EMAIL", "sergeyastakhov@mail.ru")
 
 SKIP_DIRS = {
+    # A component folder is itself a clone: copying its .git would overwrite the
+    # history of the repository the mirror publishes to.
+    ".git",
+    ".scratch",
     "__pycache__",
     ".mypy_cache",
     ".pytest_cache",
@@ -61,9 +65,13 @@ def discover() -> dict[str, Path]:
     return found
 
 
-def git(cwd: Path, *args: str, secret: str | None = None) -> str:
-    """Run git with secrets out of the command line."""
+def command_env(secret: str | None = None) -> dict[str, str]:
+    """Environment for git: credential out of the command line, ASCII messages."""
     env = os.environ.copy()
+    # A localized git writes its messages in the console code page, which is not
+    # UTF-8 on Windows, and reading them back fails; C keeps stderr readable.
+    env["LC_ALL"] = "C"
+    env["LANG"] = "C"
     config: list[tuple[str, str]] = []
     if os.name == "nt":
         # The schannel backend on Windows cannot always acquire credentials for a
@@ -76,9 +84,19 @@ def git(cwd: Path, *args: str, secret: str | None = None) -> str:
     for index, (key, value) in enumerate(config):
         env[f"GIT_CONFIG_KEY_{index}"] = key
         env[f"GIT_CONFIG_VALUE_{index}"] = value
+    return env
 
+
+def git(cwd: Path, *args: str, secret: str | None = None) -> str:
+    """Run git with secrets out of the command line."""
     result = subprocess.run(  # fixed arguments, no shell
-        ["git", *args], check=False, cwd=cwd, capture_output=True, text=True, env=env
+        ["git", *args],
+        check=False,
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        env=command_env(secret),
     )
     if result.returncode != 0:
         raise SystemExit(f"git {args[0]} failed:\n{result.stderr.strip()}")
@@ -123,8 +141,22 @@ def has_remote_branch(checkout: Path) -> bool:
         cwd=checkout,
         capture_output=True,
         text=True,
+        env=command_env(),
     )
     return result.returncode == 0
+
+
+def has_staged_changes(checkout: Path) -> bool:
+    """Whether `git add -A` left something to commit after the eol normalization."""
+    result = subprocess.run(  # fixed arguments, no shell
+        ["git", "diff", "--cached", "--quiet"],
+        check=False,
+        cwd=checkout,
+        capture_output=True,
+        text=True,
+        env=command_env(),
+    )
+    return result.returncode == 1
 
 
 def version_of(source: Path) -> str:
@@ -193,6 +225,9 @@ def main() -> int:
 
     if status:
         git(checkout, "add", "-A")
+        if not has_staged_changes(checkout):
+            print("nothing to publish; the working tree differs only by line endings")
+            return 0
         git(
             checkout,
             "-c",

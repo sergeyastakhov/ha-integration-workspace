@@ -5,6 +5,9 @@ integrations/*
 libraries/*
 !libraries/README.md
 
+# Умение lab-bench тоже живёт в собственном репозитории: здесь его клон.
+.agents/skills/lab-bench/
+
 # Временные файлы разработки
 .scratch/
 *.log
@@ -34,10 +37,6 @@ config/
 .storage/
 home-assistant.log
 home-assistant_v2.db
-
-# Скилл lab-bench хранит свой инвентарь приборов в config/, это не HA-конфиг
-!.agents/skills/lab-bench/config/
-!.agents/skills/lab-bench/config/**
 
 # Редакторы и ОС
 .vscode/

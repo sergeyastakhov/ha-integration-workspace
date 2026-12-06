@@ -23,6 +23,7 @@
 | Библиотека MTDx62 | `libraries/mtdx62-modbus-library/` | [`mtdx62-modbus-library`](https://github.com/sergeyastakhov/mtdx62-modbus-library) |
 | Интеграция `eletechsup` | `integrations/eletechsup/` | [`ha-eletechsup`](https://github.com/sergeyastakhov/ha-eletechsup) |
 | Библиотека Eletechsup | `libraries/eletechsup-modbus-library/` | [`eletechsup-modbus-library`](https://github.com/sergeyastakhov/eletechsup-modbus-library) |
+| Умение `lab-bench` | `.agents/skills/lab-bench/` | [`lab-bench-skill`](https://github.com/sergeyastakhov/lab-bench-skill) |
 
 Папки `integrations/` и `libraries/` в этот репозиторий не входят: они перечислены в `.gitignore`,
 а их содержимое живёт в собственных репозиториях. Скрипт
@@ -36,6 +37,22 @@
 стенде DP832, DL3031A и MSO5074) — развёртки напряжения, поведение на ограничении тока,
 ступенчатая нагрузка, калибровка и поверка сенсоров, длительные прогоны. К интеграциям Home
 Assistant это умение отношения не имеет.
+
+Умение живёт отдельным репозиторием
+[`lab-bench-skill`](https://github.com/sergeyastakhov/lab-bench-skill): `.agents/skills/lab-bench/` —
+это его клон, и в этот репозиторий он не входит (как `integrations/` и `libraries/`). Правка
+драйвера или справочника — обычный коммит и `git push` в клоне, обновление —
+`git -C .agents/skills/lab-bench pull --ff-only`. Change в OpenSpec для навыка не нужен.
+
+Подключение в другой рабочей области — одна команда: корень репозитория совпадает с корнем навыка,
+поэтому `SKILL.md` оказывается прямо в `.agents/skills/lab-bench/`, а `scripts/`, `references/`,
+`config/` и `docs/` — рядом.
+
+```powershell
+git clone https://github.com/sergeyastakhov/lab-bench-skill.git .agents/skills/lab-bench
+```
+
+Требования к раскладке навыка — `conventions/skill-packaging`.
 
 ## Как начать новую интеграцию
 
