@@ -58,6 +58,17 @@ def test_replace_requires_the_expected_count(tmp_path: Path) -> None:
     )
 
 
+def test_normalize_removes_bom_and_crlf(tmp_path: Path) -> None:
+    """A file written through a Windows API can be brought back to the repository rule."""
+    path = tmp_path / "file.md"
+    path.write_bytes(b"\xef\xbb\xbf" + RUSSIAN.replace("\n", "\r\n").encode("utf-8"))
+
+    assert text_edit.main(["normalize", str(path), "--write"]) == 0
+
+    data = path.read_bytes()
+    assert data == RUSSIAN.encode("utf-8")
+
+
 def test_toggle_tasks_marks_only_checkboxes(tmp_path: Path) -> None:
     """The checklist edit that the shell used to corrupt."""
     path = tmp_path / "tasks.md"
@@ -167,6 +178,22 @@ def test_working_tree_does_not_report_checkout_crlf(tmp_path: Path) -> None:
     )
 
     assert problems == []
+
+
+def test_ignored_paths_keep_their_original_encoding(tmp_path: Path) -> None:
+    """Vendor source captures stay as the vendor wrote them."""
+    (tmp_path / ".check-text-ignore").write_text("docs/**/sources/**\n", "utf-8")
+    source = tmp_path / "docs" / "x" / "sources" / "code.txt"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"vendor bytes")
+
+    kept = check_text.without_ignored(
+        [(source, source.read_bytes())],
+        tmp_path,
+        check_text.ignore_patterns(tmp_path),
+    )
+
+    assert kept == []
 
 
 def test_the_hook_is_installed_and_refuses_a_foreign_one(tmp_path: Path) -> None:

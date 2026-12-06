@@ -108,12 +108,17 @@ python tools/check_text.py --paths .       # обход каталога
 python tools/text_edit.py replace docs/file.md "старое" "новое" --write
 python tools/text_edit.py replace tasks.md "- [ ]" "- [x]" --all --write
 python tools/text_edit.py toggle-tasks openspec/changes/x/tasks.md --write
+python tools/text_edit.py normalize docs/file.md --write
 python tools/text_edit.py verify docs/file.md
 python tools/text_edit.py recover docs/file.md --from cp1251 --write
 ```
 
-BOM и CRLF по умолчанию считаются ошибкой; `--normalize` явно переписывает файл в UTF-8 с LF.
-`recover` отменяет round trip, который оставляет PowerShell после чтения UTF-8 как cp1251.
+BOM и CRLF по умолчанию считаются ошибкой; `normalize` явно переписывает файл в UTF-8 с LF, а
+`--normalize` у `replace`/`toggle-tasks` разрешает вход с BOM/CRLF. `recover` отменяет round trip,
+который оставляет PowerShell после чтения UTF-8 как cp1251.
+
+Файл `.check-text-ignore` в корне репозитория перечисляет пути, которые сохраняют исходную
+кодировку (например, вендорские исходники); `check_text.py` сообщает, сколько файлов пропущено.
 
 ## install_hooks.py
 

@@ -146,6 +146,17 @@ def command_toggle_tasks(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def command_normalize(arguments: argparse.Namespace) -> int:
+    """Rewrite BOM/CRLF files as UTF-8 with LF, keeping their text."""
+    for name in arguments.paths:
+        path = Path(name)
+        text, before = _read(path, normalize=True)
+        if arguments.write:
+            _write(path, text)
+        _report(path, before, text, write=arguments.write)
+    return 0
+
+
 def command_verify(arguments: argparse.Namespace) -> int:
     """Check every given file for UTF-8, BOM, CRLF and U+FFFD."""
     problems: list[str] = []
@@ -221,6 +232,13 @@ def build_parser() -> argparse.ArgumentParser:
     verify = commands.add_parser("verify", help="check encoding and line endings")
     verify.add_argument("paths", nargs="+")
     verify.set_defaults(handler=command_verify)
+
+    normalize = commands.add_parser(
+        "normalize", help="rewrite BOM/CRLF as UTF-8 with LF"
+    )
+    normalize.add_argument("paths", nargs="+")
+    normalize.add_argument("--write", action="store_true")
+    normalize.set_defaults(handler=command_normalize)
 
     recover = commands.add_parser("recover", help="undo a cp1251 round trip")
     recover.add_argument("path")

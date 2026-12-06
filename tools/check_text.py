@@ -17,6 +17,7 @@ problem. What git stores is what CI and a user's clone see.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import shutil
 import subprocess
 import sys
@@ -50,6 +51,7 @@ BINARY_SUFFIXES = {
     ".webp",
     ".zip",
 }
+IGNORE_FILE = ".check-text-ignore"
 GIT = shutil.which("git") or "git"
 
 
@@ -100,6 +102,36 @@ def working_tree_contents(root: Path) -> list[tuple[Path, bytes]]:
 def is_binary(path: Path, data: bytes) -> bool:
     """Images, PDFs and archives are not text, even when git tracks them."""
     return path.suffix.lower() in BINARY_SUFFIXES or b"\x00" in data
+
+
+def ignore_patterns(root: Path) -> list[str]:
+    """Paths listed in ``.check-text-ignore`` keep their original encoding."""
+    ignore = root / IGNORE_FILE
+    if not ignore.is_file():
+        return []
+    return [
+        line.strip()
+        for line in ignore.read_text("utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def without_ignored(
+    items: Iterable[tuple[Path, bytes]], root: Path, patterns: list[str]
+) -> list[tuple[Path, bytes]]:
+    """Drop files whose repository-relative path matches an ignore pattern."""
+    if not patterns:
+        return list(items)
+    kept: list[tuple[Path, bytes]] = []
+    for path, data in items:
+        try:
+            relative = path.relative_to(root).as_posix()
+        except ValueError:
+            relative = path.as_posix()
+        if any(fnmatch.fnmatch(relative, pattern) for pattern in patterns):
+            continue
+        kept.append((path, data))
+    return kept
 
 
 def encoding_problems(
@@ -167,12 +199,16 @@ def main(argv: list[str] | None = None) -> int:
         items = working_tree_contents(arguments.root)
     else:
         items = index_contents(arguments.root)
+    patterns = ignore_patterns(root)
+    before = len(items)
+    items = without_ignored(items, root, patterns)
     problems = encoding_problems(items, line_endings=not arguments.working_tree)
     problems += scratch_problems(items)
-
     for problem in problems:
         print(problem)
-    print(f"{len(items)} files checked, {len(problems)} problems")
+    ignored = before - len(items)
+    suffix = f", {ignored} ignored" if ignored else ""
+    print(f"{len(items)} files checked, {len(problems)} problems{suffix}")
     return 1 if problems else 0
 
 
