@@ -1,10 +1,6 @@
-# config-flow-choices Specification
+# Spec Delta
 
-## Purpose
-
-TBD - created by archiving change add-config-flow-single-choice-rule. Update Purpose after archive.
-
-## Requirements
+## ADDED Requirements
 
 ### Requirement: Выбор без альтернатив не показывается
 
