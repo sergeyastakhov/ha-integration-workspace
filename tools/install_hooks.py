@@ -11,6 +11,7 @@ locally instead of in CI. The hook file is not committed: each clone installs it
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -45,8 +46,9 @@ exit 0
 
 def git_path(root: Path, *arguments: str) -> Path:
     """Resolve a path inside the repository, as git sees it."""
+    git = shutil.which("git") or "git"
     result = subprocess.run(
-        ["git", "-C", str(root), *arguments],
+        [git, "-C", str(root), *arguments],
         check=True,
         capture_output=True,
         text=True,
