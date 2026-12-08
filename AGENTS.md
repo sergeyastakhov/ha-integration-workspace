@@ -188,6 +188,19 @@ HomeAssistantDev/
 | Проверка | `/openspec-verify-change` (расширенный профиль) | Код соответствует сценариям |
 | Архивирование | `/openspec-archive-change` | Дельты влиты в `openspec/specs/`, change перенесён в `archive/` |
 
+**Как вызывать CLI в песочнице.** `openspec` — программа на Node.js, а установленный шим
+(`openspec.cmd`/`.ps1`) запускает её через вложенный процесс и каналы, которые песочница
+`workspace-write` запрещает: каждый вызов тогда требует прав `danger-full-access`. Прямой запуск того же
+скрипта через `node` работает в обычных правах и ничего не запрашивает:
+
+```powershell
+$cli = Join-Path (Split-Path (Get-Command openspec.cmd).Source) 'node_modules\@fission-ai\openspec\bin\openspec.js'
+node $cli validate <change-id> --strict
+```
+
+То же касается `new change`, `status`, `instructions`, `archive` — это подкоманды того же скрипта.
+Расширять права на файлы для них MUST NOT: доступ к рабочему каталогу у `node` и так есть.
+
 ### 3.2 Правила для артефактов
 
 - `change-id` пишется в kebab-case и начинается с глагола, с префиксом домена:
