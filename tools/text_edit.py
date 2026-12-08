@@ -123,15 +123,18 @@ def table_shapes(text: str) -> list[tuple[int, int]]:
 
 
 def structure(text: str) -> list[str]:
-    """Printable structure: headings with line numbers, then the table shapes."""
+    """Printable structure: headings with line numbers, then a summary of the tables."""
     lines = text.splitlines()
     report = [
         f"{number:>5}  {line}"
         for number, line in enumerate(lines, start=1)
         if _HEADING.match(line)
     ]
-    for index, (rows, columns) in enumerate(table_shapes(text), start=1):
-        report.append(f"       table {index}: {rows} rows x {columns} columns")
+    shapes = table_shapes(text)
+    if shapes:
+        shown = ", ".join(f"{rows}x{columns}" for rows, columns in shapes[:8])
+        tail = "" if len(shapes) <= 8 else f", ... ({len(shapes)} total)"
+        report.append(f"       tables: {shown}{tail}")
     return report
 
 
@@ -140,10 +143,7 @@ def _announce_structure(path: Path, before: str, after: str) -> None:
     lost = _multiset_difference(headings(before), headings(after))
     added = _multiset_difference(headings(after), headings(before))
     shapes = table_shapes(after)
-    print(
-        f"  structure: {len(headings(after))} heading(s), "
-        f"{len(shapes)} table(s) {shapes if shapes else ''}".rstrip()
-    )
+    print(f"  structure: {len(headings(after))} heading(s), {len(shapes)} table(s)")
     for heading in lost:
         print(f"  - heading removed: {heading}")
     for heading in added:

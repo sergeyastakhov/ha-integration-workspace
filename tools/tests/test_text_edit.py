@@ -120,7 +120,7 @@ def test_headings_command_shows_the_structure(
 
     output = capsys.readouterr().out
     assert "## Section" in output
-    assert "table 1: 3 rows x 2 columns" in output
+    assert "tables: 3x2" in output
 
 
 def test_check_text_reports_a_control_character(tmp_path: Path) -> None:
