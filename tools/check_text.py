@@ -134,10 +134,31 @@ def without_ignored(
     return kept
 
 
+def control_character_problems(path: Path, text: str) -> list[str]:
+    """Control characters other than tab and newline, with their position.
+
+    A backtick escape in PowerShell writes 0x08 (backspace) and swallows a letter: the file stays
+    valid UTF-8, so nothing else notices, and the damage is only visible on the rendered page.
+    """
+    problems: list[str] = []
+    line = 1
+    column = 1
+    for character in text:
+        if character == "\n":
+            line += 1
+            column = 1
+            continue
+        code = ord(character)
+        if code < 0x20 and character not in "\t\r":
+            problems.append(f"{path}:{line}:{column}: control character U+{code:04X}")
+        column += 1
+    return problems
+
+
 def encoding_problems(
     items: Iterable[tuple[Path, bytes]], *, line_endings: bool = True
 ) -> list[str]:
-    """BOM, CRLF, invalid UTF-8 and replacement characters, one line per problem.
+    """BOM, CRLF, invalid UTF-8, replacement characters and control bytes.
 
     CRLF is skipped for ``--working-tree``: a checkout may materialise it, while git stores LF
     because of ``.gitattributes``. The index and CI still see the real content.
@@ -157,6 +178,7 @@ def encoding_problems(
             problems.append(f"{path}: uses CRLF line endings")
         if "\ufffd" in text:
             problems.append(f"{path}: contains U+FFFD")
+        problems.extend(control_character_problems(path, text))
     return problems
 
 

@@ -58,6 +58,81 @@ def test_replace_requires_the_expected_count(tmp_path: Path) -> None:
     )
 
 
+def test_replace_refuses_to_drop_a_heading(tmp_path: Path) -> None:
+    """The failure this guard exists for: the anchor was the next section's heading."""
+    path = tmp_path / "doc.md"
+    original = "# Doc\n\n## First\n\nfirst body\n\n## Second\n\nsecond body\n"
+    path.write_bytes(original.encode("utf-8"))
+
+    assert (
+        text_edit.main(["replace", str(path), "## Second", "body only", "--write"]) == 2
+    )
+    assert path.read_text("utf-8") == original
+
+
+def test_replace_allows_a_declared_heading_loss(tmp_path: Path) -> None:
+    """Renaming or deleting a section is legitimate, but has to be said out loud."""
+    path = tmp_path / "doc.md"
+    path.write_bytes(b"# Doc\n\n## Second\n\nsecond body\n")
+
+    assert (
+        text_edit.main(
+            [
+                "replace",
+                str(path),
+                "## Second",
+                "## Renamed",
+                "--write",
+                "--allow-heading-loss",
+            ]
+        )
+        == 0
+    )
+
+    assert "## Renamed" in path.read_text("utf-8")
+
+
+def test_replace_reports_the_structure_it_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A silent structural change is what went unnoticed before."""
+    path = tmp_path / "doc.md"
+    path.write_bytes(b"# Doc\n\nbody\n")
+
+    assert (
+        text_edit.main(["replace", str(path), "body", "body\n\n## Added", "--write"])
+        == 0
+    )
+
+    output = capsys.readouterr().out
+    assert "structure: 2 heading(s)" in output
+    assert "+ heading added: ## Added" in output
+
+
+def test_headings_command_shows_the_structure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The before/after check is one command, not a careful look at a long file."""
+    path = tmp_path / "doc.md"
+    path.write_bytes(b"# Doc\n\n## Section\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+
+    assert text_edit.main(["headings", str(path)]) == 0
+
+    output = capsys.readouterr().out
+    assert "## Section" in output
+    assert "table 1: 3 rows x 2 columns" in output
+
+
+def test_check_text_reports_a_control_character(tmp_path: Path) -> None:
+    """A PowerShell backtick escape leaves 0x08 and eats a letter; the file stays valid UTF-8."""
+    path = tmp_path / "file.md"
+    path.write_bytes("bench.equipment".replace("b", "b\x08", 1).encode("utf-8"))
+
+    problems = check_text.encoding_problems([(path, path.read_bytes())])
+
+    assert any("control character U+0008" in problem for problem in problems)
+
+
 def test_normalize_removes_bom_and_crlf(tmp_path: Path) -> None:
     """A file written through a Windows API can be brought back to the repository rule."""
     path = tmp_path / "file.md"

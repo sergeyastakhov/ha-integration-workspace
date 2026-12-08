@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 BOM = b"\xef\xbb\xbf"
 TASK_DONE = "- [x]"
 TASK_TODO = "- [ ]"
+_HEADING = re.compile(r"^#{1,6} \S")
 
 
 class TextEditError(Exception):
@@ -97,6 +99,87 @@ def _replace_once(text: str, old: str, new: str) -> str:
     return text[:index] + new + text[index + len(old) :]
 
 
+def headings(text: str) -> list[str]:
+    """Heading lines as written: losing one is the mistake this tool has to catch."""
+    return [line for line in text.splitlines() if _HEADING.match(line)]
+
+
+def table_shapes(text: str) -> list[tuple[int, int]]:
+    """Rows and columns of every table block, so a broken one is visible."""
+    shapes: list[tuple[int, int]] = []
+    rows = 0
+    columns = 0
+    for line in text.splitlines():
+        if line.startswith("|"):
+            if rows == 0:
+                columns = line.count("|") - 1
+            rows += 1
+        elif rows:
+            shapes.append((rows, columns))
+            rows = 0
+    if rows:
+        shapes.append((rows, columns))
+    return shapes
+
+
+def structure(text: str) -> list[str]:
+    """Printable structure: headings with line numbers, then the table shapes."""
+    lines = text.splitlines()
+    report = [
+        f"{number:>5}  {line}"
+        for number, line in enumerate(lines, start=1)
+        if _HEADING.match(line)
+    ]
+    for index, (rows, columns) in enumerate(table_shapes(text), start=1):
+        report.append(f"       table {index}: {rows} rows x {columns} columns")
+    return report
+
+
+def _announce_structure(path: Path, before: str, after: str) -> None:
+    """Say what the edit did to the structure; a removed heading is always worth a line."""
+    lost = _multiset_difference(headings(before), headings(after))
+    added = _multiset_difference(headings(after), headings(before))
+    shapes = table_shapes(after)
+    print(
+        f"  structure: {len(headings(after))} heading(s), "
+        f"{len(shapes)} table(s) {shapes if shapes else ''}".rstrip()
+    )
+    for heading in lost:
+        print(f"  - heading removed: {heading}")
+    for heading in added:
+        print(f"  + heading added: {heading}")
+
+
+def _multiset_difference(left: list[str], right: list[str]) -> list[str]:
+    """Items of ``left`` that ``right`` does not cover, duplicates included."""
+    remaining = list(right)
+    missing: list[str] = []
+    for item in left:
+        if item in remaining:
+            remaining.remove(item)
+        else:
+            missing.append(item)
+    return missing
+
+
+def _guard_structure(
+    path: Path, before: str, after: str, *, allow_heading_loss: bool
+) -> None:
+    """Refuse an edit that drops a heading unless the caller declares that it meant to.
+
+    A replacement can only lose headings it matched, so the tool cannot tell a rename or a
+    deletion from "I used the following heading as an anchor and lost it". The default is
+    therefore to refuse, and ``--allow-heading-loss`` is the declaration of purpose.
+    """
+    lost = _multiset_difference(headings(before), headings(after))
+    if lost and not allow_heading_loss:
+        _fail(
+            f"{path}: the edit removes heading(s): {'; '.join(lost)}. "
+            "Pass --allow-heading-loss if that is the purpose of the edit, otherwise "
+            "anchor on the body of the previous section and keep the heading"
+        )
+
+
 def command_replace(arguments: argparse.Namespace) -> int:
     """Replace literal text with an explicit count check."""
     if not arguments.old:
@@ -116,10 +199,17 @@ def command_replace(arguments: argparse.Namespace) -> int:
         if arguments.all or arguments.expect is not None
         else _replace_once(text, arguments.old, arguments.new)
     )
+    _guard_structure(
+        path,
+        text,
+        new_text,
+        allow_heading_loss=arguments.allow_heading_loss,
+    )
     if arguments.write:
         _write(path, new_text)
     _report(path, before, new_text, write=arguments.write)
     print(f"  {count} match(es) replaced")
+    _announce_structure(path, text, new_text)
     return 0
 
 
@@ -143,6 +233,17 @@ def command_toggle_tasks(arguments: argparse.Namespace) -> int:
         _write(path, new_text)
     _report(path, before, new_text, write=arguments.write)
     print(f"  {count} task(s) set to {arguments.to}")
+    return 0
+
+
+def command_headings(arguments: argparse.Namespace) -> int:
+    """Show the structure of the given files: headings and table shapes."""
+    for name in arguments.paths:
+        path = Path(name)
+        text, _before = _read(path, normalize=False)
+        print(f"{path}:")
+        for line in structure(text):
+            print(f"  {line}")
     return 0
 
 
@@ -222,6 +323,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     replace.add_argument("--write", action="store_true")
     replace.add_argument("--normalize", action="store_true")
+    replace.add_argument(
+        "--allow-heading-loss",
+        action="store_true",
+        dest="allow_heading_loss",
+        help="confirm that removing a heading is the purpose of the edit",
+    )
     replace.set_defaults(handler=command_replace)
 
     tasks = commands.add_parser("toggle-tasks", help="mark or unmark checklist items")
@@ -234,6 +341,12 @@ def build_parser() -> argparse.ArgumentParser:
     verify = commands.add_parser("verify", help="check encoding and line endings")
     verify.add_argument("paths", nargs="+")
     verify.set_defaults(handler=command_verify)
+
+    headings_command = commands.add_parser(
+        "headings", help="show headings and table shapes before and after an edit"
+    )
+    headings_command.add_argument("paths", nargs="+")
+    headings_command.set_defaults(handler=command_headings)
 
     normalize = commands.add_parser(
         "normalize", help="rewrite BOM/CRLF as UTF-8 with LF"
